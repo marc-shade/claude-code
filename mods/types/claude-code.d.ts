@@ -1940,6 +1940,10 @@ declare module 'claude-code' {
   /**
    * One key the person pressed while a `Client` had the focus, as
    * `surface.onKey` hands it. Escape never arrives: it returns the focus.
+   *
+   * On the terminal neither do Ctrl+C, Ctrl+D or the keys of an engine chord
+   * (ctrl+x tab), nor, while its pane is seated `"full"`, Tab, which moves the
+   * ring on, or a key the person has bound globally (ctrl+o).
    */
   export type ClientKeyEvent = {
       /**
@@ -2066,6 +2070,19 @@ declare module 'claude-code' {
        * Box's `flexGrow`.
        */
       flexGrow?: number;
+      /**
+       * Starts the focus ring of a pane seated `"full"` here: once the pane has
+       * the window, the module's `onKey` hears the keys with no click.
+       *
+       * It raises `ui.focus` as a Button's does. Without it the Client is still a
+       * stop of that ring (Tab, `$.ui.focus` by `key`) once it listens for keys.
+       * In any other seat or site it is ignored and a click alone gives the keys.
+       * The terminal's so far: other surfaces draw the Client without it.
+       *
+       * @example
+       * <Client key="board" module="./board.tsx" flexGrow={1} autoFocus />
+       */
+      autoFocus?: true;
   };
 
   /**
@@ -2157,8 +2174,11 @@ declare module 'claude-code' {
        */
       onPointer: (fn: (event: ClientPointerEvent) => void) => () => void;
       /**
-       * Sets the instance's key listener (one; a later call replaces it),
-       * reached while a click has given it the focus; Escape returns that.
+       * Sets the instance's key listener (one; a later call replaces it), reached
+       * while it has the focus: a click, or a full pane's ring (Tab, `autoFocus`).
+       *
+       * Escape returns the keys to the prompt. After a click it keeps them over an
+       * ask or a key that leaves its pane, until Escape or a click elsewhere.
        */
       onKey: (fn: (event: ClientKeyEvent) => void) => () => void;
       /**
@@ -2736,6 +2756,12 @@ declare module 'claude-code' {
    */
   export type ContextCategory = {
       /**
+       * Which row this is (ContextCategoryId); can be absent where the breakdown
+       * comes from an engine on another machine that sends none, or sends one this
+       * build does not know.
+       */
+      id?: ContextCategoryId;
+      /**
        * The row's label as /context prints it.
        */
       name: string;
@@ -2759,6 +2785,14 @@ declare module 'claude-code' {
        */
       kind: ContextCategoryKind;
   };
+
+  /**
+   * Which breakdown row this is; match one row in particular on this, never on
+   * the row's `name`.
+   *
+   * A later engine may add values.
+   */
+  export type ContextCategoryId = 'system_prompt' | 'system_tools' | 'mcp_tools' | 'mcp_instructions' | 'mcp_tools_deferred' | 'system_tools_deferred' | 'custom_agents' | 'memory_files' | 'skills' | 'messages' | 'autocompact_buffer' | 'compact_buffer' | 'free_space';
 
   /**
    * What a breakdown row is; branch on this, never on the row's `name`.
@@ -3068,8 +3102,7 @@ declare module 'claude-code' {
            * instances this plugin may draw again; the others drop the cached answers.
            *
            * A redraw: ten a second at most, thirty in the terminal for a shown pane,
-           * expanded band and prompt hint (sooner calls fold), down to one in five
-           * seconds for the rows of a long terminal scrollback. A cached answer drops
+           * expanded band and prompt hint (sooner calls fold). A cached answer drops
            * next turn; a changed tool or section text then waits, as
            * `breakPromptCache` on its answer tells.
            *
@@ -3251,7 +3284,8 @@ declare module 'claude-code' {
            * @param pane `id` (1-64 of letters, digits, `_`, `-`), `title`, `focus`,
            *   `closeOnEscape` and `holdToasts` (a dialog), `backgroundColor` (what
            *   is painted under its body), `rows` / `columns` wanted, `placement` (the
-           *   seat to start in: `"widget"`, its small form on the desktop app);
+           *   seat asked for: `"widget"`, its small form on the desktop app, or
+           *   `"full"`, the whole window on the surface where the person asked);
            *   `wait`, for its close
            * @returns `{ isPlaced: true }` once drawn (or retitled), else `{ isPlaced:
            *   false, reason }` (UiOpenResult); the seat it got is on `Pane` props
@@ -5716,8 +5750,8 @@ declare module 'claude-code' {
        *   of its permission check: a plugin that loads during the call's ask
        *   misses that call. As at
        *   `tool.call`, a hook that may match a tool, even one that only passes
-       *   `next(e)` on, turns off for that tool what would carry its output past
-       *   the hook: the move to the background, a served call's live output,
+       *   `next(e)` on, turns off for that tool a web fetch's or web search's
+       *   move to the background, a served call's live output and
        *   Code Mode's wait for a stopped result. An answer of your own after
        *   `next(e)` drops what the tool sent beside its result (a skill's text
        *   and allowed tools); a limit it set, or a settings hook's stop, stays.
@@ -5851,6 +5885,7 @@ declare module 'claude-code' {
        *   character alone in the box (or Enter on it) that a row above takes as its
        *   answer. Escape is, in a turn too (taken, the turn goes on); in a pane or
        *   the band, while the key that closes or folds it is bound.
+       * @remarks Never raised in a full pane either.
        * @remarks `$.ui.open`, `ask`, `view` and a `scroll` to a transcript row,
        *   called before `next`, count as the person's own input (for ten seconds
        *   at most) and take the key.
@@ -6596,7 +6631,7 @@ declare module 'claude-code' {
        * // a file the engine attaches by itself comes by the door `attachment`
        * on("session.append", { door: ["tool-result", "attachment"] }, ($, e, n) =>
        *   n(scrub(e)))
-       * // a compaction typed in the terminal skips that door: mask the request too
+       * // a file sent with a picture keeps its text at that door: mask it here too
        * on("prompt.attachment", ($, e, n) => n({ ...e, text: redact(e.text) }))
        */
       'session.append': SessionAppendInput;
@@ -9763,6 +9798,7 @@ declare module 'claude-code' {
    * One function stands on every selected event (`next.event` says which),
    * under a matcher for the inputs it matches; a plugin's registrations nest
    * in order, first outermost; a repeat throws. Returns the Registration.
+   * No glob or negation hears `tool.run` or takes a `ui.key`: name each.
    *
    * A name this build does not know, or a glob that selects no event, refuses
    * the whole module. To span versions, state an `engines["claude-code"]` range
@@ -9770,6 +9806,10 @@ declare module 'claude-code' {
    * version that fits, up to five `<name>--v<version>` tags back), or hook a
    * glob such as `prompt.*` and test `next.event`. A call on `$` this build
    * lacks loads, and throws a TypeError where it is made: a try/catch takes it.
+   *
+   * A glob or negation hears `ui.key` only in a plugin the organization seats
+   * (`prepend`, `append`), for a key another hook names. Its `next.to` keeps
+   * the key from the tiers it passes; its own answer lets the key go on.
    *
    * @see HookBudget the time each hook has per dispatch (its own time: waits
    * on `next` and `$` are free), read live from `next.budget`
@@ -10666,7 +10706,8 @@ declare module 'claude-code' {
       id: string;
       /**
        * The pane's tab while more than one pane is open (with one, no title is
-       * drawn), and the `title` its hook sees; the id when omitted.
+       * drawn short of the full seat), and the `title` its hook sees; the id when
+       * omitted.
        *
        * An unpaired surrogate half (a `.slice()` through an emoji) is drawn as
        * U+FFFD; a control character is refused.
@@ -10741,20 +10782,39 @@ declare module 'claude-code' {
        */
       columns?: number;
       /**
-       * Asks that the pane start as a `"widget"`, the small form of a minimized pane
-       * on the desktop app; drawn so, its `Pane` props say `placement: "widget"`.
+       * The seat the pane asks for: `"widget"`, the small form of a minimized pane
+       * on the desktop app, or `"full"`, the whole window. Seated so, the `Pane`
+       * props of the surface that seated it say the same word.
        *
-       * A request: the surface decides, and the person can expand or minimize the
-       * pane afterwards. A surface with no widgets (the terminal, VS Code, a desktop
-       * app without them) opens the pane as if this were left out. Any other value
-       * is ignored.
+       * A request: a surface without that seat opens the pane as if this were left
+       * out, and any other value is ignored. The person can expand or minimize a
+       * widget afterwards; a surface reads that ask when it first shows the pane.
        *
-       * @remarks Each open sets it anew, but a surface is meant to read it only when
-       *   it first shows the pane. A `ui.open` hook may set or drop it.
+       * A pane is full on a surface while the person asked on that surface (their
+       * command, prompt or press there), has not left it there (Escape or back),
+       * and nothing is asking them. Leaving and asks return it to its ordinary
+       * seat, which no hook can prevent, and only the person re-enters: an ask
+       * made before they left seats nothing full again. One row naming the plugin
+       * stays the surface's. A full pane takes the keys where there is a keyboard;
+       * a surface that does not seat it is asked for none.
+       *
+       * The terminal seats it under the rules of `focus`. Escape, Ctrl+C, a chord
+       * the person has bound (ctrl+x tab, ctrl+t) or any dialog that shows leaves;
+       * a click, ctrl+x tab or the way back from the transcript view re-enters.
+       * Text or a paste the pane has no use for leaves too and goes to the prompt;
+       * any other such key does nothing. A dialog that takes the window takes no
+       * Yes until the keys have been still a moment. Off the fullscreen layout it
+       * is the tallest inline seat, and props say `inline`.
+       *
+       * @remarks Each open sets it anew. A `ui.open` hook may set or drop it. An
+       *   unasked open keeps a standing `"full"` (a retitle) but never earns one;
+       *   asking `focus` for a pane the person left gives up the terminal's seat.
        * @example
        * await $.ui.open({ id: "ticker", placement: "widget" })
+       * @example
+       * await $.ui.open({ id: "board", placement: "full", closeOnEscape: true })
        */
-      placement?: 'widget';
+      placement?: 'widget' | 'full';
       /**
        * The call resolves once the pane has closed, with whose close it was and
        * the `value` it carried (UiOpenResult); the person's close carries none.
@@ -11897,8 +11957,8 @@ declare module 'claude-code' {
       /**
        * What the parts in `provides` run or start with, each under its part's name.
        * Text is as written, less provider tokens; `env` holds names, never values.
-       * Null wherever `provides` is, or where a list could be short. A report from
-       * an older CLI leaves it out.
+       * Null where a list could be short, and wherever `provides` is unless the
+       * target is a marketplace. A report from an older CLI leaves it out.
        */
       runs: {
           mcpServerEnv: readonly {
@@ -11908,6 +11968,10 @@ declare module 'claude-code' {
           mcpHeadersHelpers: readonly {
               name: string;
               command: string;
+          }[];
+          /** Each MCP bundle, named as in `provides`. It is not opened or fetched, so what it starts is not listed. */
+          mcpBundlesNotListed: readonly {
+              name: string;
           }[];
           lspServerEnv: readonly {
               name: string;
@@ -11931,6 +11995,15 @@ declare module 'claude-code' {
               option: string;
               default?: string | number | boolean | readonly string[];
               options?: readonly string[];
+          }[];
+          /** A marketplace's alone: what an entry holds that runs, were it the plugin's manifest. An entry with no row is left out. What a path or a source holds is not read, so each option shows under the entry's name too; one that a listed server takes in its env, headers, URL or settings shows there without its values. A bundle shows in `runs` alone. */
+          entries?: readonly {
+              name: string;
+              sourceCommand?: string;
+              headersHelper?: string;
+              pathsNotRead: readonly string[];
+              provides: Pick<PluginProvides, 'hooks' | 'mcpServers' | 'lspServers'>;
+              runs: Omit<NonNullable<PluginValidateReport['runs']>, 'entries'>;
           }[];
       } | null;
       /**
@@ -15791,7 +15864,7 @@ declare module 'claude-code' {
       Pane: {
           /**
            * Its tab's label while more than one pane is open (with one, the engine
-           * draws no title): the `title` it was opened with, or its id.
+           * draws it in the full seat alone): the `title` it was opened with, or its id.
            *
            * A click on a tab, or Tab onto it and Enter, shows that pane. Read-only
            * here; another `$.ui.open` (or a hook on `ui.open`) retitles.
@@ -15817,6 +15890,9 @@ declare module 'claude-code' {
            * Where the surface seated the pane: `dock` beside the transcript (the
            * terminal in fullscreen from 110 columns), or `inline` above the prompt.
            *
+           * `full` while a pane opened `placement: "full"` has this surface's whole
+           * window.
+           *
            * On the desktop app also `widget`, the small form of a minimized pane.
            * Draw what reads at a glance there: clicks may not reach it. The hook runs
            * again when the seat changes. Treat any other value as `dock`.
@@ -15827,7 +15903,7 @@ declare module 'claude-code' {
            * @example
            * return e.props.placement === "widget" ? glance(e) : fullApp(e)
            */
-          placement: 'dock' | 'inline' | 'widget';
+          placement: 'dock' | 'inline' | 'widget' | 'full';
           /**
            * The edges of the chat area that a `widget` is anchored on, to align the
            * drawing by: `["bottom", "right"]` in that corner, `["right"]` stacked on
@@ -15847,7 +15923,7 @@ declare module 'claude-code' {
            *
            * `bodyRows` is the room's rows, never the rows showing: the most the frame
            * may take less the engine's (an inline border's two, the tab row while one
-           * shows, a dock's row for the close mark). Inline the frame fits the tree.
+           * shows, the top row of a dock or the full seat). Inline the frame fits the tree.
            */
           scroll: SiteScroll;
           /**
@@ -15941,8 +16017,12 @@ declare module 'claude-code' {
           overrideColorScheme?: 'light' | 'dark';
       };
       /**
-       * A layer under the interface, over the whole window of the terminal's
-       * fullscreen layout; not raised on the main screen or on any other surface.
+       * A layer over the whole window that lies under the interface, takes no
+       * input, and is gone while anything asks the person.
+       *
+       * A primitive of its own, in one stack with `Backdrop`: the backdrop, then
+       * the underlay's layers, then the interface. Raised so far in the terminal's
+       * fullscreen layout alone, not on the main screen or another surface.
        *
        * Asked once for each plugin that hooks it, `e.plugin` naming the plugin: a
        * hook draws that plugin's layer, or passes. `UnderlayList` orders them. The
@@ -15952,19 +16032,20 @@ declare module 'claude-code' {
        * `requestId` `"site:underlay"`) and `Client`, whose timers run and which
        * hears no key or pointer. Any other element, or a `hover`, is refused.
        *
-       * The interface always wins, whatever the tree says: a cell shows only where
-       * the interface left a blank with no background, never on text, a border, a
-       * fill, a link, a highlight or the caret. A glyph also needs a cell free of
-       * those characters on each side of it; where it has none, is right-to-left, or
-       * the terminal does its own selecting (the mouse is off), its background shows
-       * alone. A space on the default background, in a `Raster` too, is unpainted.
-       * What floats from a `BesidePrompt` cell wins as the interface does.
+       * The interface always wins, whatever the tree says. The terminal keeps that
+       * by cells: one shows only where the interface left a blank with no
+       * background, never on text, a border, a fill, a link, a highlight or the
+       * caret. A glyph also needs a cell free of those characters on each side of
+       * it; where it has none, is right-to-left, or the terminal does its own
+       * selecting (the mouse is off), its background shows alone. A space on the
+       * default background, in a `Raster` too, is unpainted. What floats from a
+       * `BesidePrompt` cell wins as the interface does.
        *
-       * Hidden while a dialog, a question, a picker or the exit flow is open (its
-       * Clients and Rasters stay mounted); not raised under reduced motion or a
-       * screen reader. Never clicked, selected, copied, read out or exported. Layers
-       * share one tree's limits as the band's rows do, and one that throws while
-       * drawn empties the underlay.
+       * Hidden while a dialog, a question, a picker or the exit flow is open or a
+       * pane has the full window (its Clients and Rasters stay mounted); not raised
+       * under reduced motion or a screen reader. Never clicked, selected, copied,
+       * read out or exported. Layers share one tree's limits as the band's rows do,
+       * and one that throws while drawn empties the underlay.
        *
        * @example
        * on("ui.render", { component: "Underlay" }, ($, e) => {
@@ -16367,9 +16448,6 @@ declare module 'claude-code' {
        * Rewritable: text blocks, a tool_result's `content` and `is_error`. Media
        * blocks may be dropped or moved, not changed or added. Thinking, tool_use,
        * unknown kinds and every tool_result's `tool_use_id` are put back.
-       *
-       * A prompt's text document is a text block (title, context, text, in
-       * `<pasted_content>` tags). Changed, it goes on as text.
        */
       content: ApiContentBlock[];
       /**
@@ -21172,8 +21250,8 @@ declare module 'claude-code' {
        * `anthropic/sources` is handed over only from the session's own relay to a
        * connector; `claude/plugins` is any server's own claim. A key over
        * 256 KiB is left out and named in the list under `"claude/omitted"`, and
-       * so is `claude/plugins` where a `tool.run` hook replaced the result, and
-       * each key where a `session.append` hook rewrote it.
+       * so is `claude/plugins` where a `tool.run` hook replaced the result, or
+       * a `session.append` hook rewrote it.
        *
        * Off by default. Absent on an error result, and when the server
        * addressed nothing; a subagent's transcript keeps at most 8 KiB.
@@ -21295,8 +21373,8 @@ declare module 'claude-code' {
        * `anthropic/sources` is handed over only from the session's own relay to a
        * connector; `claude/plugins` is any server's own claim. A key over
        * 256 KiB is left out and named in the list under `"claude/omitted"`, and
-       * so is `claude/plugins` where a `tool.run` hook replaced the result, and
-       * each key where a `session.append` hook rewrote it.
+       * so is `claude/plugins` where a `tool.run` hook replaced the result, or
+       * a `session.append` hook rewrote it.
        *
        * Off by default. Absent on an error result, and when the server
        * addressed nothing; a subagent's transcript keeps at most 8 KiB.
@@ -21988,8 +22066,8 @@ declare module 'claude-code' {
        */
       requestId: string;
       /**
-       * The element's `key`: a `Button`, `Input` or `Select` this plugin drew in
-       * that site; of several under one key, the first in document order.
+       * The element's `key`: a `Button`, `Input`, `Select` or, in a pane seated
+       * `"full"`, `Client` this plugin drew there; of several under one key, the first.
        *
        * One the site's next drawing brings is waited for, bounded, except from
        * inside that drawing's own hook, which cannot wait on itself; one it
@@ -22006,7 +22084,7 @@ declare module 'claude-code' {
 
   /**
    * The input of `ui.focus`: a site's focus ring about to move onto one of the
-   * elements a hook drew in it (a `Button`, `Input` or `Select`), or off them.
+   * elements a hook drew in it (`Button`, `Input`, `Select`, `Client`), or off them.
    *
    * Every key but `element` is the engine's word, pinned: `next(e)` passes
    * them on, a rewrite that leaves one out keeps it, one that changes it fails
@@ -22405,7 +22483,7 @@ declare module 'claude-code' {
    *
    * Where a surface seated it (`dock`, `inline`, `widget`) is that
    * surface's to say, on the `Pane` render props (`placement`); a session may
-   * draw on several.
+   * draw on several. So is `full`, the whole window.
    */
   export type UiPane = {
       /**
@@ -22458,7 +22536,8 @@ declare module 'claude-code' {
    */
   type UiPlaceResult = {
       /**
-       * True: a surface is attached to draw the row.
+       * True: the terminal draws the row, or an attached app said it draws
+       * placed rows. Another app attached beside it may still draw none.
        */
       isPlaced: true;
       /**
@@ -24687,7 +24766,8 @@ declare module 'claude-code/testing' {
        * Hands a `Client`'s `onKey` listener one key, as a key pressed while
        * its region has the focus does.
        *
-       * `in` names the `Client` by key; optional when the drawing holds one.
+       * `in` names the `Client` by key; left out, the key goes to the first one
+       * drawn `autoFocus`, else to the drawing's only one.
        *
        * @param event the key (`{ key: 'right' }`, `{ key: 'a', ctrl: true }`)
        * @example
@@ -24772,6 +24852,8 @@ declare module 'claude-code/testing' {
        * @param props the component's next props; the current ones when absent
        * @example
        * await ui.redraw({ ...TOOL_ROW, isRunning: false, output: 'done' })
+       * @example
+       * await ui.redraw({ ...PANE, placement: 'full', bodyColumns: 120 })
        */
       redraw: (props?: RenderPropsOf[C]) => Promise<void>;
       /**
