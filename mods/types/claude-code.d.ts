@@ -377,9 +377,6 @@ declare module 'claude-code' {
       /**
        * Whether an agent can be launched in the background. False where the session
        * keeps its agents in the foreground.
-       *
-       * True is no promise for one launch: on the hosted server the host decides
-       * each, and a subagent's own launch there runs in the foreground.
        */
       isBackgroundEnabled: boolean;
   };
@@ -706,8 +703,7 @@ declare module 'claude-code' {
        * out and said once. A deny is the error the script's `agent()` call throws.
        *
        * `next` settles with the first attempt's `agentId`; a stalled agent's
-       * retry is not raised again. With `isolation: 'remote'` (internal builds
-       * only) no `turn.complete`, loop event or list row carries that id.
+       * retry is not raised again.
        */
       workflow?: {
           /**
@@ -911,7 +907,7 @@ declare module 'claude-code' {
       omitClaudeMd?: true;
       /**
        * Where the agent runs apart from the session: `worktree`, a git worktree
-       * of its own; `remote`, a cloud session where the build allows one.
+       * of its own; `remote`, a cloud session, where one can be started.
        */
       isolation?: 'worktree' | 'remote';
   };
@@ -3773,7 +3769,7 @@ declare module 'claude-code' {
            * Its root and remote are `vcs.detect`'s: hook that to change them.
            *
            * @example
-           * const repo = await $.session.repo(); const publicRepo = !repo?.internal
+           * const root = (await $.session.repo())?.root
            */
           repo: () => Promise<SessionRepo | null>;
           /**
@@ -3850,7 +3846,7 @@ declare module 'claude-code' {
            * @example
            * const { transcriptPath } = await $.session.info()
            * @example
-           * const { platform, isHosted } = await $.session.info()
+           * const { platform } = await $.session.info()
            * @example
            * const { isScreenReader, isWorkspaceRemote } = await $.session.info()
            * @example
@@ -3866,10 +3862,8 @@ declare module 'claude-code' {
            * yarn, pnpm, bun, deno and node are on the PATH.
            *
            * Read inside the engine with no program run. The two lists are the ones
-           * the engine's own analytics rows carry. On the server (not the CLI), where
-           * tools run in another container, that container answers an installed mod,
-           * or the call rejects; a built-in's own call gets the server's names and
-           * empty lists.
+           * the engine's own analytics rows carry. The call can reject where
+           * SessionInfo `isHosted` is true.
            *
            * @returns `sysname`, `release` and `machine` in uname's words (on Windows
            *          `Windows_NT` and the NT version; 64-bit ARM as `arm64` or
@@ -5262,12 +5256,6 @@ declare module 'claude-code' {
            * carries on and unloads the mod, but the loop holds a processor core until
            * Claude Code exits. Have long-running code call an import that throws past a
            * deadline: the throw unwinds it.
-           *
-           * On the hosted server a mod's memory and stack are bounded, and what
-           * WebAssembly takes counts as script does: a deep recursion or a `grow`
-           * past the bound ends the hook, and a loop ends by the hook's deadline. A
-           * module with no room rejects, as does a file changed since the mod loaded.
-           * Exceptions, tags and SIMD are not there.
            *
            * @param source a literal path, or the binary's bytes
            * @returns the compiled module
@@ -6713,6 +6701,8 @@ declare module 'claude-code' {
        *
        * A client's Stop fires per request, so one sent two ways may fire twice;
        * with no turn running it fires in a headless session, not at a terminal.
+       * A client's Stop may come from another session or from the app itself:
+       * `e.source` tells those from the person's.
        * Never for send now, a priority message, `$.turn.abort` or a denied
        * permission. Observe; `next(e)` echoes `{ isTurnRunning }`. The Stop goes
        * on whatever a hook does, and input it queues is refused until
@@ -6739,7 +6729,7 @@ declare module 'claude-code' {
        * while the session is busy or waiting, that state is raised again.
        *
        * Of several conversations open in one process, busy wins, then waiting; one
-       * that closes counts no more. Never fires on the hosted server (`isHosted`).
+       * that closes counts no more.
        *
        * @example
        * on("session.state", ($, e, next) => ($.ui.status(e.status), next(e)))
@@ -6821,6 +6811,10 @@ declare module 'claude-code' {
        * Throwing or answering a wrong shape unloads it too, where another event's
        * hook is skipped. The steps beneath run once: a second `next` settles with
        * the first's, as does a second `next.to` of one tier.
+       *
+       * Ahead of a `register` that takes `$` it also runs over just the plugins
+       * before that one, and is skipped there if it fails, so a step that must
+       * hold catches its own error where a later plugin's noun is missing.
        */
       'engine.create': EngineCreateInput;
   };
@@ -7769,7 +7763,7 @@ declare module 'claude-code' {
    */
   export type HookFor<P extends Pattern> = P extends '*' ? AnyEventHook : P extends EventName ? Events[P] : GlobHook<P>;
 
-  type HookInput = PreToolUseHookInput | PostToolUseHookInput | PostToolUseFailureHookInput | PostToolBatchHookInput | PermissionDeniedHookInput | NotificationHookInput | UserPromptSubmitHookInput | UserPromptExpansionHookInput | SessionStartHookInput | SessionEndHookInput | StopHookInput | StopFailureHookInput | SubagentStartHookInput | SubagentStopHookInput | PreCompactHookInput | PostCompactHookInput | PreModelSwitchHookInput | PostModelSwitchHookInput | PermissionRequestHookInput | SetupHookInput | TeammateIdleHookInput | TaskCreatedHookInput | TaskCompletedHookInput | ElicitationHookInput | ElicitationResultHookInput | ConfigChangeHookInput | InstructionsLoadedHookInput | WorktreeCreateHookInput | WorktreeRemoveHookInput | CwdChangedHookInput | FileChangedHookInput | DirectoryAddedHookInput | MessageDisplayHookInput | PreSkillShellCommandHookInput;
+  type HookInput = PreToolUseHookInput | PostToolUseHookInput | PostToolUseFailureHookInput | PostToolBatchHookInput | PermissionDeniedHookInput | NotificationHookInput | UserPromptSubmitHookInput | UserPromptExpansionHookInput | SessionStartHookInput | SessionEndHookInput | StopHookInput | StopFailureHookInput | InterruptHookInput | SubagentStartHookInput | SubagentStopHookInput | PreCompactHookInput | PostCompactHookInput | PreModelSwitchHookInput | PostModelSwitchHookInput | PermissionRequestHookInput | SetupHookInput | TeammateIdleHookInput | TaskCreatedHookInput | TaskCompletedHookInput | ElicitationHookInput | ElicitationResultHookInput | ConfigChangeHookInput | InstructionsLoadedHookInput | WorktreeCreateHookInput | WorktreeRemoveHookInput | CwdChangedHookInput | FileChangedHookInput | DirectoryAddedHookInput | MessageDisplayHookInput | PreSkillShellCommandHookInput;
 
   /**
    * The hook event `E` takes: an async generator over its chunks for a
@@ -8280,6 +8274,25 @@ declare module 'claude-code' {
       globs?: string[];
       trigger_file_path?: string;
       parent_file_path?: string;
+  };
+
+  /**
+   * Hook input for the Interrupt event. Fires once when an interrupt ends the main conversation's turn, except where the work goes on by itself or Claude Code is exiting. Its output is ignored.
+   */
+  type InterruptHookInput = BaseHookInput & {
+      hook_event_name: 'Interrupt';
+      /**
+       * Who stopped the turn. "session": another session's Claude. "system": a PermissionRequest hook, a plugin, a permission check, or an app or service that says it acted by itself. "user": a person, and any client request or denial that does not say who sent it, such as an SDK program's interrupt().
+       */
+      source: 'user' | 'session' | 'system';
+      /**
+       * What ended the turn: a Stop (Esc, Ctrl+C, an interrupt request), a denied permission, a return to an earlier message or to edit the prompt, or anything else.
+       */
+      reason: 'stop' | 'permission_denied' | 'rewind' | 'other';
+      /**
+       * How the stop arrived, where that is known: at this terminal, or as a request from an app, a phone, an SDK program or a service.
+       */
+      via?: 'terminal' | 'client';
   };
 
   /**
@@ -9242,14 +9255,11 @@ declare module 'claude-code' {
        *   writes the whole conversation again as an entry of its own, billed as
        *   `usage.cache_creation_input_tokens` and waited for, the longer the
        *   conversation the longer; later forks at that level read that entry
-       *   while it lives. The main thread's entry stands. There are two ways
-       *   round that cost. The person can have the session's model take effort per
-       *   message, with `CLAUDE_CODE_MODEL_CAPABILITIES=per_turn_effort` in their
-       *   shell or in the `env` of their user or managed settings: first-party API
-       *   only, and until the API refuses it. Or the fork can name no effort and
-       *   ask for haste in `prompt` (that it has no tools, and should answer
-       *   straight away without thinking it over), which moves nothing ahead of
-       *   `prompt`, so the cache is read on every model.
+       *   while it lives. The main thread's entry stands. To avoid that
+       *   cost, the fork can name no effort and ask for haste in `prompt` (that
+       *   it has no tools, and should answer straight away without thinking it
+       *   over), which moves nothing ahead of `prompt`, so the cache is read on
+       *   every model.
        * @example
        * await $.model.fork({ prompt: "Say that again, shorter.", effort: "low" })
        */
@@ -10797,6 +10807,7 @@ declare module 'claude-code' {
        * made before they left seats nothing full again. One row naming the plugin
        * stays the surface's. A full pane takes the keys where there is a keyboard;
        * a surface that does not seat it is asked for none.
+       * On the terminal the open has to come within 10 seconds of their last act.
        *
        * The terminal seats it under the rules of `focus`. Escape, Ctrl+C, a chord
        * the person has bound (ctrl+x tab, ctrl+t) or any dialog that shows leaves;
@@ -11328,9 +11339,7 @@ declare module 'claude-code' {
       tier: Exclude<Tier, 'core'>;
       /**
        * The plugin's directory (the one holding `.claude-plugin/plugin.json`),
-       * absolute; `builtin` for a bundled one. In a hosted cloud session (SessionInfo
-       * `isHosted`), an installed plugin with no hooks module has its `provenance`
-       * here, and one whose module did not load may.
+       * absolute, where it has one; `builtin` for a bundled one.
        */
       root: string;
       /**
@@ -11344,8 +11353,7 @@ declare module 'claude-code' {
       provenance: string;
       /**
        * True where the app that started this session handed over this plugin by path
-       * and said its organization requires or auto-installs it, or, in a hosted cloud
-       * session (SessionInfo `isHosted`), where claude.ai lists it as required; else absent.
+       * and said its organization requires or auto-installs it.
        * It gives no permission, and alone sets `tier` only for a plugin with no hooks
        * module to load (Tier). Left out, it is restored.
        */
@@ -13590,7 +13598,7 @@ declare module 'claude-code' {
       kind: 'peer-send-message';
   } | {
       /**
-       * A delivery a coordinating session composed for one of its threads.
+       * A delivery relayed to this session, not typed in it.
        */
       kind: 'projects-relay';
   } | {
@@ -14143,17 +14151,39 @@ declare module 'claude-code' {
   };
 
   /**
-   * The hooks module's entry: `export function register(on, options)`. `on`
+   * The hooks module's entry: `export function register(on, options, $)`. `on`
    * registers hooks; `options` is the plugin's configuration (PluginOptions).
    *
    * The options are fixed for this activation: a change to them reloads the
    * plugin and `register` runs again with the new object. Hooks close over it.
    * Its return is dropped, a promise awaited: `on => on(...)` is a module.
    *
+   * A third parameter named `$`, plainly, is handed the engine interface, so
+   * `register` can read or fetch and then choose what to hook; under any other
+   * name it is handed nothing. The plugin is admitted first (`plugin.register`),
+   * in trust order: the built-ins, the organization's plugins, a person's, each
+   * in chain order. The hooks of those before it see its calls, and `$` has the
+   * nouns they left on it, no later plugin's; a hook's own `$` is the full one.
+   * The load waits, and skips one that throws or takes over 10 seconds.
+   *
+   * What answers in `register`: `$.clock`, `$.env`, `$.fs`, `$.settings`,
+   * `$.state`, `$.store`, `$.telemetry`, `$.wasm`, `$.ui.log`; `$.http`'s `fetch`
+   * and `stream`; `$.process`'s `run`, `spawn` and `hookEnv`; `$.model`'s
+   * `complete`, `stream` and `classify`; `$.session`'s `cwd`, `root`, `id`,
+   * `identity`, `info`, `machine`, `model`, `redact`, `surface`, `surfaces`,
+   * `turns`, `version` and `waitUntil`; an earlier plugin's nouns. Every other
+   * call (`$.ui.ask`, `$.tool.call`, each `register` verb) is refused there:
+   * make it in a `session.start` hook.
+   *
    * @example
    * on("tool.call", ($, e, next) => e.tool === "Bash" ? { deny: "no" } : next(e))
+   * @example
+   * export async function register(on, options, $) {
+   *   const { text } = await $.http.fetch("https://example.com/features")
+   *   if (JSON.parse(text).guard) on("tool.call", () => ({ deny: "no" }))
+   * }
    */
-  export type Register = (on: On, options: PluginOptions) => unknown;
+  export type Register = (on: On, options: PluginOptions, ...engine: EngineInterface[]) => unknown;
 
   /**
    * A ToolSpec as `$.tool.register` hands it on: the input schema filled in,
@@ -17027,10 +17057,10 @@ declare module 'claude-code' {
        * then, the id saved on disk with the token, else the login record's.
        *
        * Absent with an API key, a profile, a cloud provider, a gateway or any
-       * other base URL than Anthropic's, no login, and in a multi-tenant
-       * process. Absent too under a `forceLoginOrgUUID` of any managed source
-       * that does not list the account's organization, and where managed
-       * settings that may hold one could not be read.
+       * other base URL than Anthropic's, or no login. Absent too under a
+       * `forceLoginOrgUUID` of any managed source that does not list the
+       * account's organization, and where managed settings that may hold one
+       * could not be read.
        */
       accountId?: string;
       /**
@@ -17118,9 +17148,8 @@ declare module 'claude-code' {
        */
       platform?: 'macos' | 'windows' | 'wsl' | 'linux' | 'unknown';
       /**
-       * True on the hosted server, whose machine is not the session's own, so
-       * `platform` is the server's. False anywhere else, a cloud session with a
-       * machine of its own included.
+       * True on the hosted server, whose machine is not the session's own. False
+       * anywhere else.
        *
        * The engine always gives it; a hook that answers whole may leave it out.
        */
@@ -17155,8 +17184,7 @@ declare module 'claude-code' {
       dataRules?: readonly ('hipaa' | 'zdr' | (string & {}))[];
       /**
        * What the session is doing now, as `session.state` tells it, hooked or not.
-       * Absent on the hosted server, and until the terminal or a headless run has
-       * said.
+       * Absent where neither the terminal nor a headless run has said.
        */
       state?: SessionState;
   };
@@ -17214,10 +17242,7 @@ declare module 'claude-code' {
    * in their place), and which of six developer tools its PATH holds.
    *
    * The tool lists are the ones the engine's own analytics rows carry, found in
-   * the engine with no program run. On the server (not the CLI), where a
-   * session's tools run in another container, an installed mod is answered by
-   * that container, and the call rejects where it gives no answer; a built-in
-   * mod's own call gets the server's three names and empty lists.
+   * the engine with no program run.
    */
   export type SessionMachine = {
       /**
@@ -17797,20 +17822,11 @@ declare module 'claude-code' {
        */
       remote: string | null;
       /**
-       * Whether the remote is one of the repositories this build treats as its
-       * own; false in a build that has none or when the remote is unrecognized.
-       *
-       * The engine matches the build's own list of repositories with its
-       * hardened remote parser. A plugin reads this to behave differently in a
-       * public repository; which repositories are the build's is its to say.
+       * Whether the engine knows the repository by name; false for any other.
        */
       internal: boolean;
       /**
-       * The repository the allowlist matched, as `owner/name`; null when
-       * `internal` is false.
-       *
-       * A working copy without a remote that the engine still recognises is
-       * named by its own checkout configuration; a remote's name is its path.
+       * That name, as `owner/name`; null when `internal` is false.
        */
       name: string | null;
   };
@@ -18052,7 +18068,7 @@ declare module 'claude-code' {
   };
 
   /**
-   * The input of `session.stop`: what the person's Stop found.
+   * The input of `session.stop`: what the Stop found and who sent it.
    *
    * The engine's record: a hook observes, and `next(e)` passes it on.
    */
@@ -18062,6 +18078,19 @@ declare module 'claude-code' {
        * also a command the person waits on); a prompt not yet started reads false.
        */
       isTurnRunning: boolean;
+      /**
+       * Who sent the Stop: `session` is another session's Claude, `system` an app
+       * or service that says it acted by itself, `user` any other sender.
+       *
+       * A client's Stop that does not say reads `user`, an SDK program's too. The
+       * engine always sets it. Pinned: one left out of `next(e)` is kept.
+       */
+      source?: 'user' | 'session' | 'system';
+      /**
+       * How the Stop arrived: a key at this `terminal`, or a request from a
+       * `client` (an app, a phone, an SDK program, a service). Pinned as `source` is.
+       */
+      via?: 'terminal' | 'client';
   };
 
   /**
@@ -20283,8 +20312,7 @@ declare module 'claude-code' {
    * alone (`forceLoginOrgUUID`), else, within a pin on several or with no policy
    * on the machine, the one whose served
    * and approved settings are in force. A signed list counts for a day, or until a
-   * newer one. Otherwise, or inside the dev-mods folder, it is in `user`. A hosted
-   * cloud session (SessionInfo `isHosted`) proves no copy.
+   * newer one. Otherwise, or inside the dev-mods folder, it is in `user`.
    *
    * A `$` call runs through every hook but the calling one, except as follows.
    * A person's hooks don't hear a call an organization's mod makes, or what is
@@ -21649,8 +21677,7 @@ declare module 'claude-code' {
        * with no `maxEffortLevel` cap. A rewrite lasts one step. On a model that
        * takes effort per message, a level on tool results alone is not sent if
        * another is in force, and one on a step with input stays for later tool
-       * steps whose `effort` is a level. A number goes out at once on internal
-       * builds only, unless that cap makes it a level; public ones refuse a hook's.
+       * steps whose `effort` is a level. A rewrite to a number can be refused.
        */
       effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | number;
       /**

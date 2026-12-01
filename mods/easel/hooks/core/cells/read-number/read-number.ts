@@ -1,13 +1,14 @@
-import Lists from '../../lists'
 import { checkedMagnitude } from '../checked-magnitude'
 import Limits from '../limits'
 import Patterns from '../patterns'
+import { currencyMultipleOf } from '../scaled-by-suffix'
 import type Types from '../types'
 import { UNIT_SUFFIXES } from '../unit-suffixes'
 import { unread } from '../unread'
 import { COMPOUND_SECONDS } from './compound-seconds'
 import { numberInGroups } from './number-in-groups'
 import { NUMBER_PATTERN } from './number-pattern'
+import { unlessUnderflowed } from './unless-underflowed'
 
 /**
  * A word glued to the digits is a unit only if it is a known suffix: `5xx` is
@@ -31,7 +32,7 @@ export function readNumber(
   const isPlain = Patterns.PLAIN_NUMBER.test(text)
 
   if (isPlain) {
-    return checkedMagnitude(Number(text), '')
+    return unlessUnderflowed(checkedMagnitude(Number(text), ''), text)
   }
 
   const isEmpty = Patterns.EMPTY_CELL.test(text)
@@ -48,7 +49,11 @@ export function readNumber(
   const isCompound = compoundParts.length >= Limits.MIN_COMPOUND_PARTS
 
   if (isCompound) {
-    return checkedMagnitude(Lists.sumOf(compoundParts), 's')
+    const seconds = compoundParts.reduce((sum, part) => sum + part)
+
+    return Number.isNaN(seconds)
+      ? unread('not a duration')
+      : checkedMagnitude(seconds, 's')
   }
 
   const groups: Types.MatchGroups | undefined =
@@ -63,7 +68,16 @@ export function readNumber(
     groups.space === '' &&
     !isDeclaredNumeric &&
     gluedWord !== '' &&
-    !UNIT_SUFFIXES.has(gluedWord)
+    !UNIT_SUFFIXES.has(gluedWord) &&
+    !(groups.currency && currencyMultipleOf(gluedWord, true))
 
-  return isUnknownGluedWord ? unread('not a number') : numberInGroups(groups)
+  if (isUnknownGluedWord) {
+    return unread('not a number')
+  }
+
+  const isBracketLeftOpen = groups.sign === '(' && !text.endsWith(')')
+
+  return isBracketLeftOpen
+    ? unread('bracket left open')
+    : numberInGroups(groups)
 }
