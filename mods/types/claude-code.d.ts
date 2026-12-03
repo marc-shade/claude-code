@@ -1581,11 +1581,27 @@ declare module 'claude-code' {
        * The text drawn on the button; or the one string child.
        *
        * Children of strings and `Text` (a chip, a dim part) are drawn in its
-       * place, one press wherever on them it lands; any other element is refused.
-       * The label then names the control; absent, it is the children's text.
+       * place, one press wherever on them it lands. The label then names the
+       * control; absent, it is the children's text.
+       *
+       * With a `Box`, an `Image` or an `Svg` that is not interactive among them,
+       * at any depth, the Button is a card: its children stack as a block, and an
+       * absent label is their texts and `alt`s, a space apart, which may not come
+       * to nothing. A desktop grows its button around the card. The terminal draws
+       * no brackets and keeps one column at its left, where the focus or the
+       * pointer draws a bar; `dimColor` and `hover` style the strings it holds
+       * directly. VS Code and the mobile apps draw the label alone, as does every
+       * surface where the card would paint nothing; a card of an `Svg` alone needs
+       * a `label`, since the terminal draws no `Svg`. Any other element inside is
+       * refused, as is a Box that scrolls, blurs, is `position: "absolute"`, or
+       * has an offset, negative spacing or a hover `display`.
        *
        * @example
        * <Button key={id} onPress={open}>{name} <Text dimColor>2m</Text></Button>
+       * @example
+       * <Button key={id} plain onPress={pick}><Box flexDirection="column">
+       *   <Image source={{ png }} columns={24} rows={8} alt="cover" />
+       *   <Text>{name}</Text></Box></Button>
        */
       label?: string;
       /**
@@ -1615,7 +1631,8 @@ declare module 'claude-code' {
        *
        * A one-glyph label (`'\u{1F50A}'`, a speaker) is then a control by
        * itself: the focus and the pointer still invert it, `dimColor` and `hover`
-       * still apply. A desktop draws its native button either way.
+       * still apply. A desktop draws its native button either way; around a card
+       * (`label`) with no chrome, so the card's own Box is what shows.
        */
       plain?: true;
       /**
@@ -1640,6 +1657,8 @@ declare module 'claude-code' {
        *
        * The terminal draws it as without the prop; a desktop draws its native
        * close control at the site's trailing edge, the label its accessible name.
+       * A desktop may lay a band row that holds one out as a note, and set it aside
+       * while a card of its own shows.
        *
        * @example <Button role="dismiss" onPress={close}>Dismiss</Button>
        */
@@ -1658,8 +1677,8 @@ declare module 'claude-code' {
        * nearest enclosing keyed `Box`, or given a `scope` its group, is hovered.
        *
        * No hook runs and nothing crosses to the plugin; under the pointer itself
-       * the button inverts as it always has. Refused outside a keyed Box unless
-       * it names a `scope`.
+       * the terminal inverts the button, or bars a card's left column. Refused
+       * outside a keyed Box unless it names a `scope`.
        */
       hover?: TextHoverProps;
       /**
@@ -1716,6 +1735,81 @@ declare module 'claude-code' {
   };
 
   /**
+   * A child `$.process.open` started, as the other five verbs take it.
+   */
+  export type Child = Token<'process', 'child'>;
+
+  /**
+   * The argument of `$.process.open`: `$.process.spawn`'s, its input left open.
+   */
+  export type ChildOpenArgs = Omit<ProcessSpawnRequest, 'input'>;
+
+  /**
+   * One read of a child: a piece of either pipe, or its exit behind the last.
+   */
+  export type ChildPiece = ProcessSpawnChunk | {
+      stream: ProcessSpawnChunk['stream'];
+      base64: string;
+  } | {
+      exit: ProcessSpawnResult;
+  };
+
+  /**
+   * What a hook on `process.read` finds at `e`.
+   */
+  export type ChildRead = ChildUse & {
+      as: 'text' | 'bytes';
+  };
+
+  /**
+   * What a hook on `process.send` finds at `e`: always the text, and for bytes
+   * their `base64` beside it. A hook that rewrites passes text alone, or both.
+   */
+  export type ChildSend = ChildUse & {
+      text: string;
+      base64?: string;
+  };
+
+  /**
+   * What a hook on `process.signal` finds at `e`.
+   */
+  export type ChildSignal = ChildUse & {
+      signal: 'SIGTERM' | 'SIGKILL' | 'SIGINT' | 'SIGHUP' | 'SIGQUIT' | 'SIGUSR1' | 'SIGUSR2' | 'SIGSTOP' | 'SIGCONT' | 'SIGWINCH';
+      to: 'child' | 'group';
+  };
+
+  /**
+   * What a held child adds to `e` on `process.spawn`. `child` is the same on its
+   * open and each send, pinned, and no token. `base64` stands beside `input`, or
+   * a piece's `text`, that is no UTF-8, and goes on only while it reads as that.
+   */
+  export type ChildSpawn = {
+      child?: string;
+      base64?: string;
+  };
+
+  /**
+   * The child a token stands for, as it was started: `e.subject`, pinned.
+   */
+  export type ChildSubject = {
+      argv: readonly string[];
+      cwd: string;
+      sandbox?: true;
+      /**
+       * Absent in the sandbox, and where a hook answered and nothing started.
+       */
+      pid?: number;
+  };
+
+  /**
+   * What a hook on `process.end` or `process.close` finds at `e`.
+   */
+  export type ChildUse = {
+      token: Child;
+      subject: ChildSubject;
+  };
+
+  /**
    * What a hook on streaming event `N` yields, and what its `next(e)` yields
    * to it (ChunkOf by name).
    */
@@ -1730,9 +1824,12 @@ declare module 'claude-code' {
        */
       'turn.step': TurnStepChunk;
       /**
-       * One piece of the child's output (ProcessSpawnChunk).
+       * One piece of the child's output (ProcessSpawnChunk), and for a held
+       * child's bytes that are no UTF-8 their `base64` (ChildSpawn).
        */
-      'process.spawn': ProcessSpawnChunk;
+      'process.spawn': ProcessSpawnChunk & {
+          base64?: string;
+      };
   };
 
   /**
@@ -2072,8 +2169,8 @@ declare module 'claude-code' {
        *
        * It raises `ui.focus` as a Button's does. Without it the Client is still a
        * stop of that ring (Tab, `$.ui.focus` by `key`) once it listens for keys.
-       * In any other seat or site it is ignored and a click alone gives the keys.
-       * The terminal's so far: other surfaces draw the Client without it.
+       * In any other seat or site it is ignored, and on the terminal a click alone
+       * gives the keys. The desktop app reads it too, where supported.
        *
        * @example
        * <Client key="board" module="./board.tsx" flexGrow={1} autoFocus />
@@ -2173,8 +2270,9 @@ declare module 'claude-code' {
        * Sets the instance's key listener (one; a later call replaces it), reached
        * while it has the focus: a click, or a full pane's ring (Tab, `autoFocus`).
        *
-       * Escape returns the keys to the prompt. After a click it keeps them over an
-       * ask or a key that leaves its pane, until Escape or a click elsewhere.
+       * Escape returns the keys to the prompt. On the terminal, after a click it
+       * keeps them over an ask or a key that leaves its pane, until Escape or a
+       * click elsewhere.
        */
       onKey: (fn: (event: ClientKeyEvent) => void) => () => void;
       /**
@@ -3122,6 +3220,7 @@ declare module 'claude-code' {
           /**
            * Repaints a mounted `Raster` this plugin's own render hook drew with new
            * cells, or swaps a keyed `Image` it drew to a new source; no redraw.
+           * Terminal only: what another surface draws answers `{ deny }`.
            *
            * The surface paints the cells or source at its next frame, so blits
            * between frames fold into one: up to 120 a second taken, some sixty
@@ -3204,6 +3303,8 @@ declare module 'claude-code' {
            *
            * @remarks While the pane shown was opened `holdToasts`, by any plugin, it
            *   waits undrawn, its timer not started; past 50 waiting, an older leaves.
+           *   With no `place`, the line on the bar waits behind a warning of Claude
+           *   Code's, its timer not started, giving way there to the plugin's next.
            *   A headless or remote host is sent the text, and no removal.
            * @param text the line to show, its first 2000 characters drawn (10000
            *   remotely); an unpaired surrogate half in it is drawn as U+FFFD. Or
@@ -5026,6 +5127,56 @@ declare module 'claude-code' {
            * await $.process.run(["./rows.sh"], { env: await $.process.hookEnv() })
            */
           hookEnv: () => Promise<Record<string, string>>;
+          /**
+           * Starts a child as `$.process.spawn` does and holds it open on both its
+           * pipes, under the hooks on `process.open` and, for its whole life, those
+           * on `process.spawn`. An unload, a reload, a lost worker and the session's
+           * exit end it.
+           *
+           * A pattern hears an open or a send at `process.spawn` alone. Under an
+           * organization's hook there, a person's hooks on these six do not run.
+           *
+           * @example
+           * const { token } = await $.process.open({ argv: ["cat"] })
+           * await $.process.send({ token, text: "ping\n" })
+           * const piece = await $.process.read({ token })
+           * await $.process.close({ token })
+           */
+          open: ProcessChildren['open'];
+          /**
+           * Writes up to 4 MiB to a held child's input and resolves once the pipe
+           * took them. Calls go in the order made, and reject past 256 or 16 MiB
+           * waiting.
+           *
+           * Each is then raised as `process.spawn` with `input` its text: a hook
+           * there may refuse it or rewrite `input` and `base64`; any other change
+           * rejects it.
+           */
+          send: ProcessChildren['send'];
+          /**
+           * Closes a held child's input, behind what was sent before.
+           */
+          end: ProcessChildren['end'];
+          /**
+           * The next piece of a held child's output, as the hooks on `process.spawn`
+           * left it, in the order asked. The exit, or a failure of the stream, ends
+           * the token.
+           *
+           * `bytes` answers the `base64` that came up with it, else the UTF-8 of its
+           * text. A piece a hook on `process.read` refused after its `next` is gone;
+           * a read cut short while it waited takes none.
+           */
+          read: ProcessChildren['read'];
+          /**
+           * Signals a held child, or the group it leads, which its exit ends;
+           * rejects after. `SIGTERM` or `SIGKILL` alone in the sandbox, where it
+           * reaches the whole tree, and on Windows, where there is no group.
+           */
+          signal: ProcessChildren['signal'];
+          /**
+           * Ends the token, and the child's tree with it.
+           */
+          close: ProcessChildren['close'];
       };
       /**
        * What the settings files, `--settings` and managed policy hold, as the
@@ -5485,10 +5636,10 @@ declare module 'claude-code' {
    */
   export interface Elements {
       /**
-       * The terminal's, drawn with Ink: the nine every surface here carries and
+       * The terminal's, drawn with Ink: the ten every surface here carries and
        * `Client`.
        *
-       * The one surface with `Raster` and `Image`, and the one without `Svg`.
+       * The one surface with `Raster`, and the one without `Svg`.
        */
       terminal: {
           Box: ElementConstructor<BoxProps>;
@@ -5513,7 +5664,7 @@ declare module 'claude-code' {
           Image: ElementConstructor<ImageProps>;
       };
       /**
-       * Claude Code Desktop's: the nine every surface here carries, `Svg`,
+       * Claude Code Desktop's: the ten every surface here carries, `Svg`,
        * `Client` and `Shader`.
        */
       desktop: {
@@ -5529,6 +5680,7 @@ declare module 'claude-code' {
           Progress: ElementConstructor<ProgressProps>;
           Client: ElementConstructor<ClientProps>;
           Shader: ElementConstructor<ShaderProps>;
+          Image: ElementConstructor<ImageProps>;
       };
       /**
        * An app is sent an `Input` or `Select` only if it named it in `draws` on
@@ -5553,6 +5705,7 @@ declare module 'claude-code' {
           Markdown: ElementConstructor<MarkdownProps>;
           Progress: ElementConstructor<ProgressProps>;
           Shader: ElementConstructor<ShaderProps>;
+          Image: ElementConstructor<ImageProps>;
       };
       /**
        * The desktop's table without `Client`: a remote `Client`'s module, presses
@@ -5572,6 +5725,7 @@ declare module 'claude-code' {
           Code: ElementConstructor<CodeProps>;
           Markdown: ElementConstructor<MarkdownProps>;
           Progress: ElementConstructor<ProgressProps>;
+          Image: ElementConstructor<ImageProps>;
       };
   }
 
@@ -6591,6 +6745,14 @@ declare module 'claude-code' {
        * ahead of the rest, after its own. One in a cycle, or over one, stays; all
        * stay where a `prepend`, `append` or required plugin hooks this event.
        *
+       * It may call `on`: the hook stands inside the plugin's earlier ones, serves
+       * before this event settles, and stays if this one then fails. A fresh load
+       * starts from what `register` hooks, and this one registers it again.
+       *
+       * A `classic.SessionStart` hook registered at the first hears the start it
+       * missed, once, ahead of turn one, in the terminal, `-p` and the SDK; its
+       * `initialUserMessage` and `sessionTitle` come too late to count.
+       *
        * @example
        * on("session.start", ($, e, next) => $.tool.register(t).then(() => next(e)))
        */
@@ -6811,10 +6973,6 @@ declare module 'claude-code' {
        * Throwing or answering a wrong shape unloads it too, where another event's
        * hook is skipped. The steps beneath run once: a second `next` settles with
        * the first's, as does a second `next.to` of one tier.
-       *
-       * Ahead of a `register` that takes `$` it also runs over just the plugins
-       * before that one, and is skipped there if it fails, so a step that must
-       * hold catches its own error where a later plugin's noun is missing.
        */
       'engine.create': EngineCreateInput;
   };
@@ -7961,6 +8119,7 @@ declare module 'claude-code' {
   /**
    * A `$.ui.blit` argument swapping one of the caller's mounted keyed Images
    * to its next picture; every call sends it, so a stream needs no generation.
+   * Terminal only: an Image drawn on any other surface is denied.
    *
    * The surface writes them with its frames, some sixty a second: byte and
    * `file` sources fold to the last per frame; every `shm` source reaches the
@@ -7994,15 +8153,22 @@ declare module 'claude-code' {
   };
 
   /**
-   * The props of `Image`, the terminal surface's picture leaf: pixels over a
-   * box of cells where the terminal can (kitty and Ghostty, or iTerm2 3.5 and
+   * The props of `Image`, every surface's picture leaf: pixels over a box of
+   * cells where the terminal can (kitty and Ghostty, or iTerm2 3.5 and
    * later for `png` and `rgba` bytes under fullscreen rendering; inside tmux
    * too, for bytes only, with tmux's `allow-passthrough` and `focus-events`
    * on), the `alt` elsewhere.
    *
-   * A leaf: no children, `hover` or `onPress`; the cells are text, so the
-   * picture scrolls and clips as a word does. Drawn again with another `source`
-   * it is replaced in place; keyed, `$.ui.blit` swaps it at the frame rate.
+   * A desktop draws `png` and `rgba` bytes as a still picture, fitted in the box
+   * and centred. It draws the `alt` for a `file` or `shm` source, a PNG over
+   * 4096 pixels a side or not whole, and in a cloud session; under Remote
+   * Control a remote viewer gets the `alt`, the local window the picture. VS
+   * Code and the mobile apps always draw the `alt`.
+   *
+   * A leaf: no children, `hover` or `onPress`; on the terminal the cells are
+   * text, so the picture scrolls and clips as a word does. Drawn again with
+   * another `source` it is replaced in place; keyed, `$.ui.blit` swaps it at the
+   * terminal's frame rate.
    *
    * @example const { bytes } = await $.fs.read('chart.png', { as: 'bytes' })
    * <Image source={{ png: bytes.toBase64() }} columns={40} rows={12} alt="p95" />
@@ -8021,11 +8187,11 @@ declare module 'claude-code' {
        * or `{ file, format }` / `{ shm, format, width, height }` read here.
        */
       source: ImageSource;
-      /** How many terminal columns wide, 1 to 255; the picture is scaled to fill
-       * the box and the site clips what its body cannot show. */
+      /** How many columns wide, 1 to 255, as a Box's `width` counts them; the
+       * terminal scales the picture to fill the box, a desktop keeps its aspect. */
       columns: number;
       /**
-       * How many terminal rows tall, 1 to 255.
+       * How many rows tall, 1 to 255, as a Box's `height` counts them.
        */
       rows: number;
       /**
@@ -8037,15 +8203,17 @@ declare module 'claude-code' {
 
   /**
    * The picture an `Image` shows: base64 bytes the plugin holds (at most 2 MiB
-   * decoded), or the name of a file or POSIX shared-memory object it does not.
+   * decoded, which also bounds a whole tree's Images together), or the name of
+   * a file or POSIX shared-memory object it does not.
    *
    * A name is one another process on this machine wrote; the terminal, running
    * as the person, opens, reads and decodes it itself, so no pixel crosses `$`
    * and the engine never touches it. One it will not read (not a regular file,
    * under `/proc`, `/sys` or `/dev`, gone, across ssh) draws a blank box, its
    * words in the debug log; it unlinks a shared-memory object once read, so
-   * each frame is a fresh one. A source equal to the last drawn sends nothing;
-   * `generation` makes new content under an unchanged name a new source.
+   * each frame is a fresh one. On the terminal a source equal to the last drawn
+   * sends nothing; `generation` makes new content under an unchanged name a new
+   * source.
    *
    * @example { rgba: pixels.toBase64(), width: 64, height: 32 }
    * @example { file: '/dev/shm/frame-3.rgba', format: 'rgba', width: 640,
@@ -9810,6 +9978,10 @@ declare module 'claude-code' {
    * in order, first outermost; a repeat throws. Returns the Registration.
    * No glob or negation hears `tool.run` or takes a `ui.key`: name each.
    *
+   * Call it in `register`, or in a `session.start` hook while that runs; any
+   * later call throws. In the hook, so does a pattern that selects
+   * `engine.create`, `plugin.register` or `session.start`.
+   *
    * A name this build does not know, or a glob that selects no event, refuses
    * the whole module. To span versions, state an `engines["claude-code"]` range
    * in plugin.json (honoured from 2.1.323; install and update pick the newest
@@ -10180,7 +10352,7 @@ declare module 'claude-code' {
        * The argument of `$.ui.view({ agentId })`: whose transcript the main view
        * is to show, none for the main conversation; rewritable and deniable.
        */
-      'ui.view': SiteView;
+      'ui.view': Pick<SiteView, 'agentId'>;
       /**
        * The argument of `$.ui.notify(text, { title, key, delayMs, at, untilBack })`,
        * `title` the plugin's name when left out or empty; rewritable, deniable,
@@ -10393,11 +10565,35 @@ declare module 'claude-code' {
        * (one still running is killed). Once a child of the call handed up a
        * piece or its exit, the rejection says it started or ran.
        */
-      'process.spawn': ProcessSpawnRequest;
+      'process.spawn': ProcessSpawnRequest & ChildSpawn;
       /**
        * The argument of `$.process.hookEnv()`.
        */
       'process.hookEnv': NoArgs;
+      /**
+       * The argument of `$.process.open(request)`: the request itself.
+       */
+      'process.open': ChildOpenArgs;
+      /**
+       * The argument of `$.process.send({ token, text })`, and the child sent to.
+       */
+      'process.send': ChildSend;
+      /**
+       * The argument of `$.process.end({ token })`, and the child it names.
+       */
+      'process.end': ChildUse;
+      /**
+       * The argument of `$.process.read({ token, as })`, and the child read.
+       */
+      'process.read': ChildRead;
+      /**
+       * The argument of `$.process.signal({ token, signal, to })`, and the child.
+       */
+      'process.signal': ChildSignal;
+      /**
+       * The argument of `$.process.close({ token })`, and the child it names.
+       */
+      'process.close': ChildUse;
       /**
        * The argument of `$.settings.read({ source })`, and the layers the read
        * is made of, which the engine fills; rewritable, deniable.
@@ -10606,6 +10802,14 @@ declare module 'claude-code' {
       'process.run': ProcessRunResult;
       'process.spawn': ProcessSpawnResult;
       'process.hookEnv': Record<string, string>;
+      'process.open': {
+          pid?: number;
+      };
+      'process.send': void;
+      'process.end': void;
+      'process.read': ChildPiece;
+      'process.signal': void;
+      'process.close': void;
       'settings.read': Settings;
       'env.get': string | undefined;
       'env.set': EnvSetResult;
@@ -10807,7 +11011,6 @@ declare module 'claude-code' {
        * made before they left seats nothing full again. One row naming the plugin
        * stays the surface's. A full pane takes the keys where there is a keyboard;
        * a surface that does not seat it is asked for none.
-       * On the terminal the open has to come within 10 seconds of their last act.
        *
        * The terminal seats it under the rules of `focus`. Escape, Ctrl+C, a chord
        * the person has bound (ctrl+x tab, ctrl+t) or any dialog that shows leaves;
@@ -10816,6 +11019,9 @@ declare module 'claude-code' {
        * any other such key does nothing. A dialog that takes the window takes no
        * Yes until the keys have been still a moment. Off the fullscreen layout it
        * is the tallest inline seat, and props say `inline`.
+       * Where supported, the desktop app's Code tab seats it as the pane's
+       * expanded view, in the window whose person just sent or pressed; Escape,
+       * collapsing it, or text or a paste the pane does not use leaves.
        *
        * @remarks Each open sets it anew. A `ui.open` hook may set or drop it. An
        *   unasked open keeps a standing `"full"` (a retitle) but never earns one;
@@ -12385,6 +12591,38 @@ declare module 'claude-code' {
        * Extra context handed to the model with the call, one entry per note.
        */
       additionalContext?: string[];
+  };
+
+  /**
+   * The calls on a child held open on both its pipes, as `$.process` has them.
+   */
+  export type ProcessChildren = {
+      open(request: ChildOpenArgs): Promise<{
+          token: Child;
+          pid?: number;
+      }>;
+      send(args: {
+          token: Child;
+          text: string;
+      } | {
+          token: Child;
+          base64: string;
+      }): Promise<void>;
+      end(args: {
+          token: Child;
+      }): Promise<void>;
+      read(args: {
+          token: Child;
+          as?: ChildRead['as'];
+      }): Promise<ChildPiece>;
+      signal(args: {
+          token: Child;
+          signal: ChildSignal['signal'];
+          to?: ChildSignal['to'];
+      }): Promise<void>;
+      close(args: {
+          token: Child;
+      }): Promise<void>;
   };
 
   /**
@@ -14151,39 +14389,21 @@ declare module 'claude-code' {
   };
 
   /**
-   * The hooks module's entry: `export function register(on, options, $)`. `on`
+   * The hooks module's entry: `export function register(on, options)`. `on`
    * registers hooks; `options` is the plugin's configuration (PluginOptions).
    *
    * The options are fixed for this activation: a change to them reloads the
    * plugin and `register` runs again with the new object. Hooks close over it.
    * Its return is dropped, a promise awaited: `on => on(...)` is a module.
    *
-   * A third parameter named `$`, plainly, is handed the engine interface, so
-   * `register` can read or fetch and then choose what to hook; under any other
-   * name it is handed nothing. The plugin is admitted first (`plugin.register`),
-   * in trust order: the built-ins, the organization's plugins, a person's, each
-   * in chain order. The hooks of those before it see its calls, and `$` has the
-   * nouns they left on it, no later plugin's; a hook's own `$` is the full one.
-   * The load waits, and skips one that throws or takes over 10 seconds.
-   *
-   * What answers in `register`: `$.clock`, `$.env`, `$.fs`, `$.settings`,
-   * `$.state`, `$.store`, `$.telemetry`, `$.wasm`, `$.ui.log`; `$.http`'s `fetch`
-   * and `stream`; `$.process`'s `run`, `spawn` and `hookEnv`; `$.model`'s
-   * `complete`, `stream` and `classify`; `$.session`'s `cwd`, `root`, `id`,
-   * `identity`, `info`, `machine`, `model`, `redact`, `surface`, `surfaces`,
-   * `turns`, `version` and `waitUntil`; an earlier plugin's nouns. Every other
-   * call (`$.ui.ask`, `$.tool.call`, each `register` verb) is refused there:
-   * make it in a `session.start` hook.
+   * `on` also works while a `session.start` hook of the plugin's runs, for a
+   * hook that depends on what `$` answers there. A hook that must hear
+   * everything from the start belongs here: a later one missed what came first.
    *
    * @example
    * on("tool.call", ($, e, next) => e.tool === "Bash" ? { deny: "no" } : next(e))
-   * @example
-   * export async function register(on, options, $) {
-   *   const { text } = await $.http.fetch("https://example.com/features")
-   *   if (JSON.parse(text).guard) on("tool.call", () => ({ deny: "no" }))
-   * }
    */
-  export type Register = (on: On, options: PluginOptions, ...engine: EngineInterface[]) => unknown;
+  export type Register = (on: On, options: PluginOptions) => unknown;
 
   /**
    * A ToolSpec as `$.tool.register` hands it on: the input schema filled in,
@@ -14207,9 +14427,9 @@ declare module 'claude-code' {
    * What `on(...)` returns for a hook of type `F`: the registration, which
    * takes one `.catch` (CatchHandler); without it a failed hook is absent.
    *
-   * A second `.catch` on one registration throws, as does one after
-   * register() returned and one on `engine.create`, whose hook has no budget
-   * and whose failure is the load's.
+   * It goes on the same statement as its `on`: one added later throws, as do
+   * a second on one registration and one on `engine.create`, whose hook has no
+   * budget and whose failure is the load's.
    *
    * @remarks A guard judges before it calls `next` and carries one, or what
    *   it judges goes on when it fails: refuse where `next` was not called.
@@ -14362,7 +14582,8 @@ declare module 'claude-code' {
       hover?: TextHoverProps;
       /**
        * What is drawn in the label's place, all of it one pressable: strings
-       * and `Text` (a chip, a dim part), any other element refused.
+       * and `Text` (a chip, a dim part), or a card of those with `Box`, `Image`
+       * and a still `Svg` (ButtonProps `label` says what is refused).
        *
        * Absent for a Button of a label alone, drawn as it always was.
        */
@@ -14601,12 +14822,12 @@ declare module 'claude-code' {
       children?: undefined;
   } | {
       /**
-       * A picture, the terminal surface's alone: `props.source` drawn over a
-       * box of cells where the terminal can, `props.alt` where it cannot.
+       * A picture, on every surface: `props.source` drawn in a box of cells
+       * where the surface can, `props.alt` where it cannot (ImageProps).
        *
        * A leaf: hooks above wrap or replace it whole; a press other plugins
        * should see goes on an enclosing Button; keyed, its plugin's
-       * `$.ui.blit` swaps it. On a surface without it the tree is refused.
+       * `$.ui.blit` swaps it on the terminal.
        */
       type: 'Image';
       props: ImageProps;
@@ -15310,10 +15531,10 @@ declare module 'claude-code' {
        * `next(e)` draws the logo. A hook hides it by answering an empty `Box`,
        * which leaves no blank row, or draws its own tree. Where the answer does
        * not hold the logo, the engine still draws one dim line after it with what
-       * the person must see: a warning about their access, an expired trial, and
-       * the Remote Control status where no footer shows it. The props are the text
-       * the logo shows, before it is cut to the terminal's width. All are
-       * read-only: the logo draws the engine's own whatever a rewrite carries.
+       * the person must see: an expired trial, and the Remote Control status
+       * where no footer shows it. The props are the text the logo shows, before it
+       * is cut to the terminal's width. All are read-only: the logo draws the
+       * engine's own whatever a rewrite carries.
        *
        * @remarks The logo shows until the first answer lands. On the main screen,
        *   a header whose first row scrolled out of view takes no answer, a first
@@ -15563,8 +15784,9 @@ declare module 'claude-code' {
            * (no `agentId`) or one agent's, opened from the tasks list.
            *
            * The same band under either; a switch re-runs the hook with the new
-           * view. Read-only: a rewrite carries it on as received; one that changes
-           * or drops it is refused, the hook that passed it failing.
+           * view, as does a flip of its `isScrolledBack`. Read-only: a rewrite
+           * carries it on as received; one that changes or drops it is refused, the
+           * hook that passed it failing.
            */
           view: SiteView;
       };
@@ -16853,8 +17075,7 @@ declare module 'claude-code' {
        */
       window: number;
       /**
-       * `tokens` over `window` as a whole percentage, 0 to 100 (the status
-       * line's `used_percentage`).
+       * `tokens` over `window` as a whole percentage, 0 to 100.
        */
       percent?: number;
       /**
@@ -18450,7 +18671,7 @@ declare module 'claude-code' {
    * Which transcript the person has on screen where a site draws: the main
    * conversation's, or one agent's, opened from the tasks list.
    *
-   * A site reads it: a switch re-runs the site's hooks with the new view, the
+   * A site reads it: a change re-runs the site's hooks with the new view, the
    * site itself staying where it is. `$.ui.view` takes the same shape to ask
    * for a switch, which only the person's own input brings about.
    */
@@ -18462,6 +18683,19 @@ declare module 'claude-code' {
        * Absent while the main conversation is in view. Read-only on a site.
        */
       agentId?: string;
+      /**
+       * True while that transcript is scrolled back, away from its foot; false at
+       * the foot. Absent where the surface does not say.
+       *
+       * The site's hooks run again as it flips, never for a scrolled row; rows the
+       * transcript gives up at its foot are no scroll. Keep the drawing's size the
+       * same either way: a band's height or a cell's width moves the foot.
+       * Read-only on a site; `$.ui.view` passes over it.
+       *
+       * @example
+       * const dimColor = e.props.view.isScrolledBack === true
+       */
+      isScrolledBack?: boolean;
   };
 
   /**
@@ -20390,6 +20624,17 @@ declare module 'claude-code' {
   };
 
   /**
+   * What an opening call on `$` hands its caller in place of the thing it
+   * opened: a text with no methods, good only on the noun that opened it.
+   *
+   * Only the load that opened it can use it, and it ends with that load. Each
+   * use is an event whose `e` carries what the token stands for as `subject`.
+   */
+  export type Token<Noun extends string, Kind extends string> = string & {
+      readonly __token: readonly [Noun, Kind];
+  };
+
+  /**
    * `tool.call`'s input as the call takes it: `tool_use_id` and `agentId` may
    * ride along (a hook passing its event's input on) and are dropped.
    *
@@ -22095,6 +22340,8 @@ declare module 'claude-code' {
       /**
        * The element's `key`: a `Button`, `Input`, `Select` or, in a pane seated
        * `"full"`, `Client` this plugin drew there; of several under one key, the first.
+       * A desktop that supports it takes the move at once, and hands a `Client` the
+       * keys when it listens for them.
        *
        * One the site's next drawing brings is waited for, bounded, except from
        * inside that drawing's own hook, which cannot wait on itself; one it
@@ -24098,7 +24345,8 @@ declare module 'claude-code/testing' {
    *
    * `text` matches the element's whole shown text (string children, a Button
    * or Link's label, a Markdown's text, a Code's source, an Input's value, a
-   * Progress's label and figure): a string by inclusion, a RegExp by test.
+   * Progress's label and figure, the alts in a card Button): a string by
+   * inclusion, a RegExp by test.
    *
    * @example
    * await ui.findAll({ type: 'Text', text: /overdue/, in: 'board' })
