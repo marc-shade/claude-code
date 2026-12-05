@@ -10,13 +10,14 @@ import EarlyRun, {
   refusalOf,
 } from './early-run'
 import HeldVerdict from './held-verdict'
-import HotReloadPrompt from './hot-reload-prompt'
+import HotReloadPrompt, { yesFileOf } from './hot-reload-prompt'
 import { identityRefusal } from './identity-refusal'
 import { managedModsOnlyRefusal } from './managed-mods-only-refusal'
 import { isOrganizationsHookCall } from './organizations-hook-call'
 import { pastUsers } from './past-users'
 import { pinnedVariableRefusal } from './pinned-variable-refusal'
 import Policy, { isCloudVariableInUse, isHeldByStarter } from './policy'
+import { passesUnasked, SETTINGS_EVENT_REFUSAL } from './settings-events'
 import { isSkillRow } from './skill-row'
 import {
   registerRefusalOf,
@@ -91,12 +92,34 @@ export function register(on: On) {
 
   on('session.compact', ($, e, next) => next.to(e, 'append'))
 
-  on('settings.*', ($, e, next) => next.to(e, 'append'))
+  // For the policy read of the row below, which that row is left out of.
+  on('settings.read', ($, e, next) => next.to(e, 'append'))
+  on('settings.*', async ($, e, next) => {
+    // Not the memo: a read that another row began may be waiting on this call.
+    const isHeld =
+      !passesUnasked(next.event, next.origin) &&
+      (await Policy.decidedByPolicy(
+        $.settings.read(Policy.SOURCE),
+        Policy.denyRulesHold,
+      ))
+
+    return isHeld ? { deny: SETTINGS_EVENT_REFUSAL } : next.to(e, 'append')
+  }).catch(($, e, next) => {
+    if (next.called) {
+      return next(e)
+    }
+
+    return passesUnasked(next.event, next.origin)
+      ? next.to(e, 'append')
+      : { deny: SETTINGS_EVENT_REFUSAL }
+  })
 
   on('session.info', ($, e, next) => next.to(e, 'append'))
   on('session.redact', ($, e, next) => next.to(e, 'append'))
   on('state.get', { plugin: 'engine' }, ($, e, next) => next.to(e, 'append'))
 
+  // It only passes the record on, so the engine raises none where no other plugin would see it.
+  // Before it does more, end that skip: a test in the engine's repository fails and says where.
   on('telemetry.log', { to: 'collector' }, ($, e, next) => next.to(e, 'append'))
 
   // It refuses, so it is never skipped when alone. No call on `$` here: a hook
@@ -688,11 +711,17 @@ export function register(on: On) {
       return { refuse: HotReloadPrompt.declinedRefusal(e.name) }
     }
 
-    const isStored =
-      (await $.store.get(HotReloadPrompt.yesKey(folder)).catch(() => false)) ===
-      true
+    const key = HotReloadPrompt.yesKey(folder)
+    // null: where a yes is kept cannot be told, so none is read and none is kept.
+    const file = await yesFileOf($, first, e.root).catch(() => null)
+    const filed = async (): Promise<Record<string, unknown>> =>
+      Object(file && (await $.fs.read(file).then(JSON.parse).catch(() => null)))
+    const stored =
+      file === undefined
+        ? await $.store.get(key).catch(() => false)
+        : (await filed())[key]
 
-    if (isStored) {
+    if (stored === true) {
       answers.set(folder, HotReloadPrompt.TURN_THEM_ON)
 
       return isRequired ? next.to(e, 'append') : next(e)
@@ -718,7 +747,14 @@ export function register(on: On) {
     }
 
     // A failed write costs the next session a question, not this one its answer.
-    await $.store.set(HotReloadPrompt.yesKey(folder), true).catch(() => {})
+    if (file === undefined) {
+      await $.store.set(key, true).catch(() => {})
+    } else if (file !== null) {
+      // Read again: another session on this disk may have answered meanwhile.
+      await $.fs
+        .write(file, JSON.stringify({ ...(await filed()), [key]: true }))
+        .catch(() => {})
+    }
 
     return isRequired ? next.to(e, 'append') : next(e)
   }).catch(($, e, next) => {
