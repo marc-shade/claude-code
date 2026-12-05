@@ -31,6 +31,7 @@ settings it decides by.
 | `session.compact` | Continue past the user tier, whole: a conversation a person's plugin answers in place of a compaction is never installed, so the conversation a compaction leaves is the engine's or the organization's own making, and its summary is stored as made (the `session.append` row). A person's own compaction hook does not run where this plugin is seated; a plugin of theirs may still ask for a compaction, which the engine then makes. |
 | `prompt.compose` | Continue past the user tier: the system prompt's list of sections is what the organization's tiers, the built-ins and the engine's own composition make it. A person's plugin neither drops, reorders nor rewrites a section, nor changes the facts the list is composed from, nor answers a list of its own in its place. The engine raises this event only when some loaded plugin hooks it, so where this plugin is seated every render of the system prompt runs the chain. |
 | `settings.*` | Continue past the user tier: no user hook rewrites what any caller reads as settings, this plugin's own policy reads included. |
+| `settings.*` but a read | Any other settings event a plugin raises passes only when a person caused it. See [The model's call waits for its check](#the-models-call-waits-for-its-check). |
 | `session.info`, `session.redact` | Continue past the user tier: no user hook rewrites what any caller reads of the session, its `dataRules` included, and none sees a text handed in for masking or changes what comes back. A person's plugin still makes both calls. |
 | `state.get` of a value under `engine` | Continue past the user tier: no user hook rewrites the mode, the rules or any other value of the engine's that a caller reads. A person's plugin still reads them. A plugin's own values pass. |
 | `telemetry.log` | A record bound for the collector (`to` is `collector`) continues past the user tier, whoever set the collector up and whichever plugin logged it: it reaches the exporter as the organization's tiers and the built-ins leave it. A person's hook on that stream does not run where this plugin is seated, and neither does the hook of an organization's plugin left in the `user` tier. |
@@ -142,6 +143,9 @@ mode:
   keeps the session's id, asks nothing. A fork has an id of its own, and with it a
   folder no yes covers. Only a yes is kept. If the write fails, the yes still stands
   for the process; if the read fails, this plugin asks.
+- On a cloud session's own machine the yes is kept in a file beside the plugins'
+  stores instead, since it is about a folder on that disk. Where this plugin cannot
+  tell where it runs, it asks and keeps nothing.
 - A yes covers later edits and later mods in the folder: what Claude writes there
   afterwards loads without another question.
 - With nobody to answer (`claude -p`, no session bound yet, the question rejected
@@ -157,7 +161,7 @@ mode:
 Known limits:
 
 - The question goes through `$.ui.ask`, so a person's own mod already loaded, or a
-  host, can answer it. The yes sits in this plugin's `$.store`, a file under the
+  host, can answer it. The yes sits in a file under the
   plugins directory that anything running as the person can write, Claude's Bash
   and Write tools in those modes included.
 - It covers mods, not what Claude can run through Bash in those modes.
@@ -185,7 +189,8 @@ is outside it, and `allowManagedModsOnly` is the control over it. The option als
 included, may write their user settings file (`settings.json` or `cowork_settings.json` in the
 config folder as first read, or the file it links to) by `$.fs.write` or its own Write or Edit,
 so it can set `autoMode`, `permissions`, `hooks` and `env` there and remove the person's own deny
-rules, also where the host sets `CLAUDE_CODE_RESTRICT_PERSONAL_CONFIG`. It is read as
+rules, also where the host sets `CLAUDE_CODE_RESTRICT_PERSONAL_CONFIG`. It opens their key bindings
+(`keybindings.json` in that folder) the same way. It is read as
 `allowModsToOverrideDenyRules` is, and lifts nothing else: project and local files, a
 process, command or script that names a settings file, and a write while the model's call
 on one is not allowed are as without it. Managed values still win, and `allowManagedPermissionRulesOnly`,
@@ -207,7 +212,8 @@ runs the `tool.check` chain, where before only a session with such a plugin
 did. So has hooking `ui.log`, `env.get`, `env.set`, `session.identity`, `session.info`, `session.redact` and `wasm.compile`: each such call of any
 plugin's now runs a chain, an `env.set` from outside the organization's tiers waits on
 the policy read, as does each `tool.offer` that runs a chain, and a `wasm.compile` carries its bytes as base64.
-So has hooking `telemetry.log`: a session raises its event records through the chain even with no collector set up.
+So has hooking `telemetry.log`: beside another plugin's hook on it, a session raises its event records through the chain even with no collector set up.
+Where only the copy built into Claude Code and the built-in telemetry plugin hook it, a session with no collector skips that chain.
 Where the copy built into Claude Code is the only plugin that
 hooks `env.get`, `command.describe`, `tool.describe`, `tool.offer`, `agent.offer`,
 `agent.report`, `attribution.text`, `prompt.section` or a `vcs` event but `vcs.diff`, a `$.env.get` call and the engine's own
@@ -225,8 +231,8 @@ From then on each of those events runs its chain.
 ## What it calls on `$`
 
 `settings.read`, `session.info`, `ui.log`: to the debug log, and for the one line a person reads
-when something held over a plugin of theirs, and `ui.ask` and `store.get` and
-`store.set`, for `forceHotReloadPrompt`, and `tool.check`, `fs.stat`, `fs.list` and
+when something held over a plugin of theirs, and `ui.ask`, `store.get`,
+`store.set`, `fs.read` and `fs.write`, for `forceHotReloadPrompt`, and `tool.check`, `fs.stat`, `fs.list` and
 `env.get`, to tell whether a mod repeats a call or writes a settings file, and
 whether the plain prompt holds. It continues to
 the `append` tier with `next.to`, which only a plugin in a managed tier may
@@ -431,11 +437,13 @@ use one to carry out a call the model sent until that call is allowed. Best effo
   prompt, allowed or not, and a match is refused with no rule asked: an allow rests on
   the session checking the calls the script makes. A mod passes it on with `next`.
 - **Settings files**: a person's mod writes none (a person's, a project's, the local
-  one) by `$.fs.write` or its own Write or Edit, removes, moves or replaces none, nor a
+  one, and `keybindings.json`, which is held as the user file is)
+  by `$.fs.write` or its own Write or Edit, removes, moves or replaces none, nor a
   folder that holds one, nor any link while one is reached by a link, and runs no process or command or
   script call that names one, but for an allowed command under way, and for the user
   file under `allowModsToWriteUserSettings`. It reads settings
   with `$.settings.read`.
+  Any other settings event a plugin raises passes only when a person caused it.
 
 A failure refuses only what matched. With no match no policy is read. A write counts as
 matched where this plugin's own look at where a path leads tells nothing, unless the
