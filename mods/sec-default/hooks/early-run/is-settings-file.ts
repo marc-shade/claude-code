@@ -1,11 +1,13 @@
 import type { EngineInterface } from 'claude-code'
 
 import { configFolders, type FirstFolder } from './config-folders.js'
+import { isStoredSettingsFile } from './is-stored-settings-file.js'
 import { BY_NAME, fold, isWindows, placed, shortened } from './placed.js'
 
 /**
  * Whether a write lands on a Claude Code settings file that can hold
- * permissions: a person's, a project's or the local one. Never rejects.
+ * permissions (a person's, a project's or the local one), or on the person's
+ * key bindings. Never rejects.
  *
  * Told by its name under any `.claude` folder, or by where the session's own
  * files lead, since one may be a link or sit in another config folder. For a
@@ -31,6 +33,7 @@ export async function isSettingsFile(
   const names = [
     ...folders.map(folder => `${folder}/settings.json`),
     ...folders.map(folder => `${folder}/cowork_settings.json`),
+    ...folders.map(folder => `${folder}/keybindings.json`),
     '.claude/settings.json',
     '.claude/settings.local.json',
   ]
@@ -52,6 +55,7 @@ export async function isSettingsFile(
     isNamed(short) ||
     isNamed(real) ||
     files.some(file => fold(file) === fold(real)) ||
+    (await isStoredSettingsFile($, path, real, first)) ||
     (mayTake &&
       (files.some(file => fold(file).startsWith(fold(`${real}/`))) ||
         (await isLinkOnTheWay())))
