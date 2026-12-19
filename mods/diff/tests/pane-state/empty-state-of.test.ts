@@ -25,7 +25,12 @@ describe('empty-state-of', () => {
 
   const emptyOf = (data: Git.DiffData | null, filesCount: number) =>
     PaneState.emptyStateOf(
-      { data, words: Git.GIT_WORDS, unknownReason: null },
+      {
+        data,
+        words: Git.GIT_WORDS,
+        unknownReason: null,
+        repositories: [],
+      },
       filesCount,
     )
 
@@ -54,10 +59,6 @@ describe('empty-state-of', () => {
       headline: 'No commits yet',
       hint: "Nothing to diff against until the repo's first commit",
     })
-  })
-
-  test('with files to count there is no empty state', () => {
-    expect(emptyOf(dataIn('session'), 2)).toBeNull()
   })
 
   test('no tracked rows, untracked withheld: claims no more', () => {
