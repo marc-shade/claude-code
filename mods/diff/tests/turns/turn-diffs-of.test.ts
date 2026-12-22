@@ -30,11 +30,10 @@ describe('turn-diffs-of', () => {
         file.path,
         file.added,
         file.removed,
-        file.isNewFile,
       ]),
     ).toEqual([
-      ['/r/a.ts', 1, 0, false],
-      ['/r/new.ts', 2, 0, true],
+      ['/r/a.ts', 1, 0],
+      ['/r/new.ts', 2, 0],
     ])
 
     expect(turns[0]?.files[1]?.hunks).toEqual([
@@ -109,6 +108,39 @@ describe('turn-diffs-of', () => {
       Turns.turnDiffsOf([
         Fixtures.promptOf('go'),
         Fixtures.editsOf({ stdout: 'x' }, 'text', null),
+      ]),
+    ).toEqual([])
+  })
+
+  test('a created file has the lines git counts', () => {
+    const [turn] = Turns.turnDiffsOf([
+      Fixtures.promptOf('write them'),
+      Fixtures.editsOf(
+        { filePath: '/r/ended.ts', type: 'create', content: 'a\nb\n' },
+        { filePath: '/r/blank.ts', type: 'create', content: 'a\n\n' },
+        { filePath: '/r/empty.ts', type: 'create', content: '' },
+      ),
+    ])
+
+    expect(
+      turn?.files.map(file => [file.added, file.hunks.map(hunk => hunk.lines)]),
+    ).toEqual([
+      [2, [['+a', '+b']]],
+      [2, [['+a', '+']]],
+      [0, []],
+    ])
+  })
+
+  test('a write that left its file as it was is left out', () => {
+    expect(
+      Turns.turnDiffsOf([
+        Fixtures.promptOf('write it again'),
+        Fixtures.editsOf({
+          filePath: '/r/a.ts',
+          type: 'update',
+          content: 'a',
+          structuredPatch: [],
+        }),
       ]),
     ).toEqual([])
   })

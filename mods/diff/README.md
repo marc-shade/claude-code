@@ -75,8 +75,23 @@ Files that changed before the session started
 (by their timestamp, among the paths already dirty when the pane first
 read the repository), and noise (lockfiles, generated and test files), are
 listed apart and folded until asked for; a rename lists as git prints it.
-Outside a git repository `/diff` says so and opens nothing; it still closes
-a pane that is open.
+Where the session has no git repository `/diff` says so and opens nothing; it
+still closes a pane that is open.
+
+A session has the repository it started in and those of the folders added to it
+(`/add-dir`, `--add-dir`), but Claude Code doesn't count a folder as added when
+the session can reach it already. One that started in no repository also has
+those below its folder: where Claude edited files, then any right inside it,
+unless that is the person's home folder. With more than one, the pane has a tab
+for each at its top, or a menu where there are too many. A click shows a
+repository, and so do the left and right arrows while the pane has the keyboard.
+A turn's edits are those of all repositories, so no tab is marked over them.
+
+The pane runs git itself only in the repository the session started in, as git
+obeys a repository's own settings, which can start other programs. It reads any
+other through `$.vcs.diff`. That refuses some, such as one that the person hasn't
+trusted if its settings are unusual or commands run in a sandbox.
+The pane then says `Diff unavailable`, with the reason.
 
 Where a mod's `vcs.detect` hook names a system other than git and a
 `vcs.diff` hook answers for it, the pane reads that system under the same
@@ -95,12 +110,20 @@ or the first edit a pane has room to open on first needs the repository (an
 answer of no repository is kept too, until `/clear` or `/resume` forgets
 it); and the working tree is read only by a fetch for an open pane after an
 edit that landed or a shell command that ran, or by the fetch before a pane
-opens. Two reads have no counterpart in the built-in: a `git status` at a
-pane's first fetch, which stands in for the change time the built-in dates a
-moved file by, and the fetches an open nobody asked for repeats after its
-first fetch did not open the pane: one after a later edit or shell command
-that lands (several during a wait count as one), and one more when one
-landed during a fetch.
+opens. In the bundled build, where the sandbox is on, asked for in any settings tier or ran this session, in scrub mode, where the cloud, a runner other than the self-hosted runner, or Remote Control started the session, where Desktop withholds the folder's settings, or where a settings file in any tier can't be read,
+every git command that may read the working tree first switches off
+the filter drivers named in the repository's own config,
+and does not run when that config cannot be read in full, has an `includeIf`
+other than `gitdir:` or `gitdir/i:`, names a git-lfs extension, or names a
+driver that cannot be switched off. A file under a driver it switches off
+shows `No diff content`, since its hunks would show the file's plain text
+against the form git stores. A kill switch in the bundled build turns
+this protection off, and git then runs the repository's filter drivers. Two
+reads have no counterpart in the built-in: a `git status` at a pane's first
+fetch, which stands in for the change time the built-in dates a moved file by,
+and the fetches an open nobody asked for repeats after its first fetch did not
+open the pane: one after a later edit or shell command that lands (several
+during a wait count as one), and one more when one landed during a fetch.
 
 In a repository with commits, a fetch usually reads the whole tree twice:
 one `git diff --numstat`, whose rows also give the totals, and one
@@ -124,8 +147,8 @@ only on its first ask: later asks hold until the wait ends, and then one runs.
 
 As in the built-in panel, files under a `Read` deny rule are left out and
 counted as read-denied; files whose rules can't be checked are left out too
-and counted as not shown. Ask attaches the project's own files; for another
-it says that it can't be attached.
+and counted as not shown. Ask attaches the files of the repository shown; for
+one that may lie elsewhere it says that it can't be attached.
 
 `hooks/register.ts` is the module; everything under `hooks/` is its parts.
 
@@ -135,12 +158,13 @@ it says that it can't be attached.
 | --- | --- |
 | `session.start` | Binds the engine once and registers `/diff` (a session where another `/diff` is listed leaves the plugin idle); asks `vcs.detect` for the git root its directory is under and keeps it through `/clear` and `/resume` (the directory itself where none is named); runs no git, as `/diff` or the first edit pins the repository there when it comes; off its dispatch, reads the transcript, and for a resumed session whose turns edited opens the pane as the first edit would. |
 | `ui.render` of `PromptHint` | Reads the terminal's width and whether its layout docks a pane, which decide whether the first edit opens the pane. |
-| `ui.render` of `Pane` | Draws the pane: docked, the header, base line, source picker, file list and toggles over the window of hunks; inline, the dialog. |
+| `ui.render` of `Pane` | Draws the pane: docked, the repositories' tabs, header, base line, source picker, file list and toggles over the window of hunks; inline, the dialog. |
 | `command.run` of `diff` | Pins the repository when none is and the pane is closed, opens or closes the pane (focused and closing on Escape without the fullscreen layout), says which, and remembers the choice; a run that starts before the last one has finished does nothing. |
 | `ui.close` of the pane | Backs out of the dialog's detail view instead of closing; else remembers the person's close as `/diff`'s. |
 | `ui.scroll` of the pane | Docked, moves the hunks under the pinned header and list (three rows a wheel tick, a page a page key), or the list when the wheel is over it, and keeps the engine's window still. |
 | `ui.focus` in the pane | In the dialog's list, selects the file the ring lands on, re-centres the five rows on it, and lands the ring where that row now sits. |
-| `command.run` of `clear`, `resume` | Forgets the session's state, the pinned repository with it. `/resume` closes the pane; `/clear` leaves an open pane up and reads afresh. |
+| `ui.key` of the left and right arrows in the pane | Shows the session's previous or next repository. |
+| `command.run` of `clear`, `resume` | Forgets the session's state, the pinned repository with it. `/resume` closes the pane; `/clear` leaves an open pane up and reads the repository it shows afresh. |
 | `tool.call` of `Edit`, `Write`, `NotebookEdit` | After an edit that landed (not refused, not failed), refreshes an open pane. The main loop's first such edit pins the repository and asks to open the pane if the terminal has the room and checkpointing is on; after an ask that did not open it, any edit that lands asks again. |
 | `tool.call` of `Bash`, `PowerShell` | After a command that was not refused, failed and interrupted ones too, refreshes an open pane; after an ask that did not open the pane, also asks to open it. |
 | `turn.complete` | At the end of a main-loop turn with the pane seen, has the next poll ask another system's `revision` anew. |
@@ -149,11 +173,12 @@ it says that it can't be attached.
 ## What it calls on `$`
 
 `clock.after`, `clock.every`, `clock.now`, `command.register`, `env.get`
-(`CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING`), `fs.list`, `fs.read`, `fs.stat`,
-`process.run` (git, read-only), `session.cwd`, `session.id`,
-`session.messages`, `settings.read`, `store.get`, `store.set`,
-`telemetry.log`, `telemetry.mark`, `tool.check` (`Read`, `Grep`, `Glob`),
-`ui.close`, `ui.invalidate`, `ui.log`, `ui.open`, `ui.resolve`, `ui.status`,
+(`CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING`, `HOME`), `fs.list`, `fs.read`,
+`fs.stat`, `process.run` (git, read-only), `session.cwd`, `session.id`,
+`session.messages`, `session.root`, `settings.read`, `state.get` (the added
+folders, in the engine's `rules`), `store.get`, `store.set`, `telemetry.log`,
+`telemetry.mark`, `tool.check` (`Read`, `Grep`, `Glob`), `ui.close`,
+`ui.focus`, `ui.invalidate`, `ui.log`, `ui.open`, `ui.resolve`, `ui.status`,
 `vcs.detect`, `vcs.diff`.
 
 `$.telemetry` is the telemetry plugin's noun; where it is absent the rows
