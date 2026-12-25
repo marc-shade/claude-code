@@ -12810,6 +12810,10 @@ declare module 'claude-code' {
       tool_input: unknown;
       tool_use_id: string;
       mcp_server?: McpServerProvenance;
+      /**
+       * Only for command and HTTP hooks that set bindResolvedPaths: the names that the call's path (for Grep and Glob, where the search starts) resolved through before this hook ran, as far as its symbolic links could be followed. Check each entry as written, without resolving it again. The list doesn't cover a path that updatedInput substitutes later, or what a language server already has open or reads itself.
+       */
+      resolved_paths?: string[];
   };
 
   /**
@@ -12934,7 +12938,8 @@ declare module 'claude-code' {
       stdout: string;
       /**
        * What the child wrote to standard error, as text: its first 4194304
-       * bytes (4 MiB), the rest read and dropped (`isStderrTruncated`).
+       * bytes (4 MiB), the rest read and dropped (`isStderrTruncated`). On a Mac,
+       * Claude Code can add a line on a certificate check that its sandbox blocked.
        */
       stderr: string;
       /**
@@ -12967,6 +12972,9 @@ declare module 'claude-code' {
        *
        * Nothing of the stream is dropped: once 1048576 characters wait unread,
        * the child blocks on its next write until the loop pulls.
+       *
+       * On a Mac, a `stderr` chunk can be Claude Code's own line on a certificate
+       * check that its sandbox blocked.
        */
       text: string;
   };
@@ -21003,6 +21011,8 @@ declare module 'claude-code' {
       /**
        * Refuses the call: the model receives the text as an error result.
        * Absent when the call was answered.
+       *
+       * Keep text from files, pages and command output out of it.
        *
        * Returned after the tool answered without error it withholds that
        * result and undoes nothing: in its place the model reads `<tool> ran,
