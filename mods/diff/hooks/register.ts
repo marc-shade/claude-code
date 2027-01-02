@@ -37,7 +37,7 @@ import Views from './views'
  * pane's drawing and refresh, its opening on Claude's first edit, the ask.
  *
  * Git runs when the built-in's would: none at the start; `/diff` or the main
- * loop's first checkpointed edit with room pins the backend, until `/clear`,
+ * loop's first edit that may open the pane pins the backend, until `/clear`,
  * which reads afresh under a pane it leaves open. Reads an edit or command
  * causes then wait after a slow one (refreshRestOf).
  *
@@ -59,6 +59,7 @@ export function register(on: On) {
   let dialogRows: number | null = null
   let dialogColumns = 0
   let hasAutoOpened = false
+  let hasStartedOutsideRepository = false
   let isAutoOpenPending = false
   let isOpenAskKept = false
   let personCloses = 0
@@ -1211,7 +1212,8 @@ export function register(on: On) {
   async function openOnFirstEdit(engine: Host): Promise<void> {
     const isTaken = () => isPaneOpen || hasAutoOpened
 
-    if (isTaken()) {
+    // Nobody trusted a repository that appeared after the start, so it waits for /diff.
+    if (isTaken() || hasStartedOutsideRepository) {
       return
     }
 
@@ -1244,6 +1246,14 @@ export function register(on: On) {
       columns >= floor
 
     if (!hasRoom || isTaken()) {
+      return
+    }
+
+    // Kept open before, the person has asked for it here too.
+    const isUnwelcome =
+      !isKeptOpen && (await engine.isMainScreenChosen().catch(() => false))
+
+    if (isUnwelcome || isTaken()) {
       return
     }
 
@@ -1531,6 +1541,7 @@ export function register(on: On) {
 
     pin.cwd = copy?.vcs === 'git' ? copy.root : cwd
     pin.mainRoot = copy?.mainRoot ?? ''
+    hasStartedOutsideRepository = copy === null
 
     if (copy !== undefined) {
       detectedRoots.set(cwd, copy?.root ?? null)
@@ -1587,6 +1598,9 @@ export function register(on: On) {
             await $.settings.read(),
             await $.env.get('CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING'),
           ),
+        isMainScreenChosen: async () =>
+          (await $.env.get('CLAUDE_CODE_SESSION_KIND')) === 'bg' &&
+          (await $.settings.read()).tui === 'default',
         messages: () => $.session.messages(),
         invalidate: () => $.ui.invalidate('ui.render'),
         focus: key => $.ui.focus({ requestId: Names.PANE_ID, key }),
@@ -2048,6 +2062,16 @@ export function register(on: On) {
   on('prompt.submit', async ($, e, next) => {
     if (hasUntold) {
       rechecksDue = 2
+    }
+
+    const mayHoldThePersonsWords =
+      e.isMeta !== true &&
+      (e.origin.kind === 'plugin'
+        ? e.origin.asUser === true
+        : ['composer', 'bridge', 'sdk', 'unclassified'].includes(e.origin.kind))
+
+    if (!mayHoldThePersonsWords) {
+      return next(e)
     }
 
     await arming
